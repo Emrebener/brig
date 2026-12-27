@@ -1,0 +1,8 @@
+# Working notes: design drafts and plans. The public docs are in docs/.
+/docs/superpowers/
+/.superpowers/
+
+# Built binaries
+/brig
+/brig-helper
+/dist/
