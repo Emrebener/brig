@@ -1,0 +1,37 @@
+# One VM. brig-helper makes its jail and becomes Firecracker's jailer, which
+# locks itself in and becomes Firecracker, as the VM's own user.
+[Unit]
+Description=The brig VM %i
+Documentation=https://github.com/Emrebener/brig
+BindsTo=brig-net@%i.service
+After=brig-net@%i.service
+CollectMode=inactive-or-failed
+
+[Service]
+Type=exec
+ExecStart=/usr/local/lib/brig/brig-helper run %i
+# Asks the guest to shut down, and waits for it.
+ExecStop=/usr/local/lib/brig/brig-helper shutdown %i
+ExecStopPost=/usr/local/lib/brig/brig-helper clean %i
+TimeoutStopSec=25
+# Firecracker is the first process of its PID namespace, where SIGTERM does
+# nothing.
+PrivatePIDs=yes
+KillSignal=SIGKILL
+Slice=brig.slice
+TasksMax=64
+# Firecracker's own filter lets io_uring through, which it does not use here and
+# whose operations no filter sees.
+SystemCallFilter=~io_uring_setup io_uring_enter io_uring_register
+SystemCallErrorNumber=EPERM
+# A core dump would hold the guest's memory.
+LimitCORE=0
+# brig-helper sets MemoryMax, MemorySwapMax and CPUQuota for each VM. If this computer runs
+# out of memory all the same, a VM goes before the desktop.
+OOMScoreAdjust=500
+# The guest decides what comes out of its console. A journal of its own keeps it
+# from pushing out that of the computer, and from choosing how urgent it looks.
+LogNamespace=brig
+SyslogLevelPrefix=no
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=200

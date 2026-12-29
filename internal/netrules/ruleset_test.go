@@ -20,18 +20,20 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func addrs(list ...string) (out []netip.Addr) {
+func nets(list ...string) (out []netip.Prefix) {
 	for _, a := range list {
-		out = append(out, netip.MustParseAddr(a))
+		out = append(out, netip.MustParsePrefix(a))
 	}
 	return out
 }
 
-func TestOnlyPublicHostAddressesAreAddedToTheRules(t *testing.T) {
-	got := Ruleset(addrs("203.0.114.7", "192.168.1.20", "100.101.102.103", "2001:db8::1", "203.0.114.7"))
+// Some networks give public addresses to everyone in them. The neighbours are a
+// local network all the same.
+func TestThePublicNetworksOfTheHostAreAddedToTheRules(t *testing.T) {
+	got := Ruleset(nets("203.0.114.7/24", "203.0.114.9/28", "198.41.0.4/32", "192.168.1.20/24", "100.101.102.103/32", "2001:db8::1/64", "203.0.114.7/24"))
 	host := regexp.MustCompile(`(?s)set host \{.*?elements = \{([^}]*)\}`).FindStringSubmatch(got)
-	if host == nil || strings.TrimSpace(host[1]) != "203.0.114.7" {
-		t.Errorf("the host set holds %q, want only 203.0.114.7", host)
+	if host == nil || strings.TrimSpace(host[1]) != "198.41.0.4/32, 203.0.114.0/24, 203.0.114.0/28" {
+		t.Errorf("the host set holds %q", host)
 	}
 	for _, p := range Blocked {
 		if !strings.Contains(got, p.String()) {
@@ -79,7 +81,7 @@ func TestNftAcceptsTheRules(t *testing.T) {
 	}
 	load(t, Ruleset(nil))
 	run(t, "nft delete table inet brig")
-	load(t, Ruleset(addrs("203.0.114.7", "203.0.114.8")))
+	load(t, Ruleset(nets("203.0.114.7/24", "203.0.114.9/28", "198.41.0.4/32")))
 }
 
 func run(t *testing.T, line string) {
@@ -176,11 +178,11 @@ func TestWhatAVMCanReach(t *testing.T) {
 	if !insideNamespace(t) {
 		return
 	}
-	const hostPublic = "203.0.114.7"
+	const hostPublic, neighbour = "203.0.114.7", "203.0.114.200"
 	public := []string{"8.8.8.8", "93.184.215.14", "223.255.255.1"}
 	refused := []string{
 		"192.168.1.1", "100.100.100.100", "172.17.0.1", "172.31.255.254", "10.1.2.3", "169.254.169.254",
-		"198.18.0.1", "192.0.2.1", hostPublic, "10.200.0.1", "10.201.0.2", "10.201.0.1",
+		"198.18.0.1", "192.0.2.1", hostPublic, neighbour, "10.200.0.1", "10.201.0.2", "10.201.0.1",
 	}
 
 	guest, world := newNamespace(t), newNamespace(t)
@@ -292,7 +294,7 @@ func TestWhatAVMCanReach(t *testing.T) {
 		return
 	}
 
-	load(t, Ruleset(addrs(hostPublic)))
+	load(t, Ruleset(nets(hostPublic+"/24")))
 
 	guest.do(t, func() {
 		for _, a := range public {
@@ -324,7 +326,7 @@ func TestWhatAVMCanReach(t *testing.T) {
 	// Firecracker itself lives in this namespace. Broken out of, it must not
 	// have more of a network than its guest.
 	var wg sync.WaitGroup
-	for _, a := range slices.Concat(public, refused[:9], []string{"[2001:db8:3::1]"}) {
+	for _, a := range slices.Concat(public, refused[:10], []string{"[2001:db8:3::1]"}) {
 		wg.Go(func() {
 			if err, _ := ask("tcp", "", a+":80"); err == nil {
 				t.Errorf("a process beside the VM reaches %s", a)

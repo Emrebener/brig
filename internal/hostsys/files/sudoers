@@ -1,0 +1,5 @@
+# brig calls its root part without a password. That part takes names and checked
+# documents only, never a path. A pseudo-terminal would keep it from handing a
+# connection to ssh.
+Defaults!/usr/local/lib/brig/brig-helper !use_pty
+USER ALL=(root) NOPASSWD: /usr/local/lib/brig/brig-helper

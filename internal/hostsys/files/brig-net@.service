@@ -1,0 +1,31 @@
+# The network of one VM. pasta makes a network namespace of its own, and turns
+# every connection in it into an ordinary connection of this computer. It runs
+# as a user without rights. Then brig-helper, as root, puts the firewall rules
+# and the VM's network device into the namespace.
+[Unit]
+Description=Network of the brig VM %i
+Documentation=https://github.com/Emrebener/brig
+StopWhenUnneeded=yes
+CollectMode=inactive-or-failed
+
+[Service]
+Type=exec
+User=brig-net
+ExecStart=/usr/bin/pasta --quiet --config-net --ipv4-only --no-map-gw --map-host-loopback none --map-guest-addr none --tcp-ports none --udp-ports none --tcp-ns none --udp-ns none --ns-ifname up0 --address 10.201.0.2 --netmask 24 --gateway 10.201.0.1 /usr/bin/sleep infinity
+ExecStartPost=+/usr/local/lib/brig/brig-helper net-up %i
+ExecStopPost=+/usr/local/lib/brig/brig-helper net-down %i
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictSUIDSGID=yes
+# What the rules in the namespace refuse, once more for pasta itself.
+IPAddressDeny=0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24
+IPAddressDeny=192.0.2.0/24 192.168.0.0/16 198.18.0.0/15 198.51.100.0/24 203.0.113.0/24 224.0.0.0/4 240.0.0.0/4 ::/0
+Slice=brig.slice
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=32
+LimitCORE=0
+LogNamespace=brig

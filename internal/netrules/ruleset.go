@@ -27,21 +27,22 @@ var Sysctls = map[string]string{
 	"net/ipv4/icmp_ratelimit": "0",
 }
 
-// Ruleset is the nftables ruleset of a VM's namespace. hostAddrs are the
-// host's own addresses: the public ones among them are refused too, since pasta
-// would connect to them from the host itself.
+// Ruleset is the nftables ruleset of a VM's namespace. hostNets are the
+// networks that the host is in, each with the host's address in it. The public
+// ones are refused too: some networks give everyone in them a public address,
+// and the host's own is among them.
 //
 // What is not allowed is refused and not dropped, so that programs in the guest
 // fail at once instead of waiting.
-func Ruleset(hostAddrs []netip.Addr) string {
+func Ruleset(hostNets []netip.Prefix) string {
 	blocked := make([]string, len(Blocked))
 	for i, p := range Blocked {
 		blocked[i] = p.String()
 	}
 	var host []string
-	for _, a := range hostAddrs {
-		if a = a.Unmap(); a.Is4() && !IsBlocked(a) {
-			host = append(host, a.String())
+	for _, n := range hostNets {
+		if n.Addr().Is4() && !IsBlocked(n.Addr()) {
+			host = append(host, n.Masked().String())
 		}
 	}
 	slices.Sort(host)
@@ -68,6 +69,8 @@ const ruleset = `table inet brig {
 	}
 	set host {
 		type ipv4_addr
+		flags interval
+		auto-merge
 		HOST
 	}
 	chain refuse {

@@ -45,6 +45,11 @@ type VM struct {
 	Running    bool  `json:"running,omitempty"`
 	MemoryUsed int64 `json:"memory_used,omitempty"` // bytes
 	DiskUsed   int64 `json:"disk_used,omitempty"`   // bytes taken on the host
+	// OnNewestImage is false if a newer image is there than the VM's.
+	OnNewestImage bool `json:"on_newest_image,omitempty"`
+	// Damaged is true if the record cannot be read. Only the name and the user
+	// are known then, and the VM can only be removed.
+	Damaged bool `json:"damaged,omitempty"`
 }
 
 // DecodeCreate reads one Create and checks it. Anything besides that one

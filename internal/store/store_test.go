@@ -245,7 +245,7 @@ func TestEachVMHasAUserOfItsOwn(t *testing.T) {
 			t.Errorf("%s has the user ID %d", name, vm.UID)
 		}
 	}
-	if err := s.Remove("b"); err != nil {
+	if err := s.Remove("b", nil); err != nil {
 		t.Fatal(err)
 	}
 	if vm := create(t, s, "d"); vm.UID != FirstUID+1 {
@@ -344,7 +344,7 @@ func TestVMsAreListedByNameAndRemovedWhole(t *testing.T) {
 	for _, name := range []string{"c", "a", "b"} {
 		create(t, s, name)
 	}
-	if err := s.Remove("b"); err != nil {
+	if err := s.Remove("b", nil); err != nil {
 		t.Fatal(err)
 	}
 	list, err := s.List()
@@ -352,7 +352,7 @@ func TestVMsAreListedByNameAndRemovedWhole(t *testing.T) {
 		t.Errorf("%v, %v", list, err)
 	}
 	for _, name := range []string{"b", "nobody"} {
-		if err := s.Remove(name); !errors.Is(err, ErrNotFound) {
+		if err := s.Remove(name, nil); !errors.Is(err, ErrNotFound) {
 			t.Errorf("Remove(%q) = %v", name, err)
 		}
 		if _, err := s.Get(name); !errors.Is(err, ErrNotFound) {
@@ -360,7 +360,7 @@ func TestVMsAreListedByNameAndRemovedWhole(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"", ".", "..", "../images", "a/../c"} {
-		if err := s.Remove(name); err == nil {
+		if err := s.Remove(name, nil); err == nil {
 			t.Errorf("Remove(%q) passes", name)
 		}
 	}
@@ -381,7 +381,7 @@ func TestOldImagesGoWhenNoVMUsesThem(t *testing.T) {
 			t.Errorf("%s: %v", sha[:8], err)
 		}
 	}
-	if err := s.Remove("a"); err != nil {
+	if err := s.Remove("a", nil); err != nil {
 		t.Fatal(err)
 	}
 	if removed, _ := s.Collect(); !slices.Equal(removed, []string{first}) {
@@ -389,5 +389,69 @@ func TestOldImagesGoWhenNoVMUsesThem(t *testing.T) {
 	}
 	if _, err := s.Newest(Kernel); err != nil {
 		t.Errorf("the only kernel is gone: %v", err)
+	}
+}
+
+func TestWhatWasInterruptedIsCollected(t *testing.T) {
+	s, _ := ready(t)
+	create(t, s, "a")
+	before := files(t, s)
+	old, fresh := filepath.Join(s.Root, "image/.new-1"), filepath.Join(s.Root, "image/.new-2")
+	for _, path := range []string{old, fresh, filepath.Join(s.Root, "vms/.old-b/disk.ext4"), filepath.Join(s.Root, "vms/.new-c/disk.ext4")} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	yesterday := time.Now().Add(-25 * time.Hour)
+	if err := os.Chtimes(old, yesterday, yesterday); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Collect(); err != nil {
+		t.Fatal(err)
+	}
+	// Another install may be writing the fresh one.
+	if after := files(t, s); !slices.Equal(after, append([]string{"image/.new-2"}, before...)) {
+		t.Errorf("there is %v, and before there was %v", after, before)
+	}
+}
+
+func TestADamagedRecordDoesNotHideTheOthers(t *testing.T) {
+	s, _ := ready(t)
+	for _, name := range []string{"a", "b", "c"} {
+		create(t, s, name)
+	}
+	if err := os.WriteFile(filepath.Join(s.Dir("b"), "vm.json"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.List()
+	if err != nil || len(list) != 3 || list[0].Damaged || !list[1].Damaged || list[1].Name != "b" || list[2].Damaged {
+		t.Fatalf("%+v, %v", list, err)
+	}
+	if _, err := s.Get("b"); err == nil || !strings.Contains(err.Error(), "damaged") {
+		t.Errorf("Get: %v", err)
+	}
+	// Its disk still says whose it is. Here that is whoever runs the test.
+	if list[1].UID != os.Getuid() {
+		t.Errorf("its user is %d, and the disk belongs to %d", list[1].UID, os.Getuid())
+	}
+	if err := s.Remove("b", nil); err != nil {
+		t.Errorf("it cannot be removed: %v", err)
+	}
+}
+
+func TestARecordWithAStrangeUserIsDamaged(t *testing.T) {
+	s, _ := ready(t)
+	vm := create(t, s, "a")
+	for _, uid := range []int{0, 1000, FirstUID - 1, FirstUID + MaxVMs} {
+		vm.UID = uid
+		if err := s.write(vm, "a"); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.Get("a"); err == nil {
+			t.Errorf("a VM would run as the user %d", got.UID)
+		}
 	}
 }

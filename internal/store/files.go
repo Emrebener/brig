@@ -46,7 +46,7 @@ func (s Store) Install(k Kind, sha string, r io.Reader, now time.Time) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".new-")
+	f, err := os.CreateTemp(filepath.Dir(path), newMark)
 	if err != nil {
 		return err
 	}
@@ -93,7 +93,7 @@ func (s Store) Newest(k Kind) (string, error) {
 }
 
 // Collect deletes the images and kernels that no VM uses, but never the newest,
-// and returns their checksums.
+// and returns their checksums. It also deletes what was interrupted.
 func (s Store) Collect() (removed []string, err error) {
 	err = s.locked(func() error {
 		vms, err := s.List()
@@ -103,6 +103,9 @@ func (s Store) Collect() (removed []string, err error) {
 		used := map[string]bool{}
 		for _, vm := range vms {
 			used[vm.Image], used[vm.Kernel] = true, true
+		}
+		if err := s.sweep(); err != nil {
+			return err
 		}
 		for _, k := range []Kind{Image, Kernel} {
 			newest, err := s.Newest(k)
@@ -129,4 +132,34 @@ func (s Store) Collect() (removed []string, err error) {
 		return nil
 	})
 	return removed, err
+}
+
+// sweep deletes what an interrupted create, remove or install left. The store
+// is locked, so no VM is being made or removed now, but a file may be coming in.
+func (s Store) sweep() error {
+	for _, mark := range []string{newMark, oldMark} {
+		left, err := filepath.Glob(filepath.Join(s.Root, "vms", mark+"*"))
+		if err != nil {
+			return err
+		}
+		for _, path := range left {
+			if err := os.RemoveAll(path); err != nil {
+				return err
+			}
+		}
+	}
+	for _, k := range []Kind{Image, Kernel} {
+		left, err := filepath.Glob(filepath.Join(s.Root, string(k), newMark+"*"))
+		if err != nil {
+			return err
+		}
+		for _, path := range left {
+			if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > 24*time.Hour {
+				if err := os.Remove(path); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }

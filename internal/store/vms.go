@@ -172,7 +172,12 @@ func (s Store) write(vm spec.VM, name string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(s.Dir(name), record), append(data, '\n'), 0o600)
+	f, err := os.OpenFile(filepath.Join(s.Dir(name), record), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(data, '\n'))
+	return errors.Join(err, f.Sync(), f.Close()) // a power cut must not leave it empty
 }
 
 // Get reads the record of a VM and the size of its disk.
@@ -188,7 +193,10 @@ func (s Store) Get(name string) (spec.VM, error) {
 	}
 	var vm spec.VM
 	if err := json.Unmarshal(data, &vm); err != nil {
-		return spec.VM{}, fmt.Errorf("the record of %s is damaged: %w", name, err)
+		return spec.VM{}, fmt.Errorf("the record of %s is damaged, so it can only be removed: %w", name, err)
+	}
+	if vm.Name != name || vm.UID < FirstUID || vm.UID >= FirstUID+MaxVMs {
+		return spec.VM{}, fmt.Errorf("the record of %s is damaged, so it can only be removed", name)
 	}
 	info, err := os.Stat(s.Disk(name))
 	if err != nil {
@@ -213,21 +221,45 @@ func (s Store) List() ([]spec.VM, error) {
 		}
 		vm, err := s.Get(e.Name())
 		if err != nil {
-			return nil, err
+			// Not a reason to hide the others. The disk still says which user is
+			// taken.
+			vm = spec.VM{Create: spec.Create{Name: e.Name()}, Damaged: true}
+			if info, err := os.Stat(s.Disk(e.Name())); err == nil {
+				if st, ok := info.Sys().(*syscall.Stat_t); ok {
+					vm.UID, vm.DiskUsed = int(st.Uid), st.Blocks*512
+				}
+			}
 		}
 		vms = append(vms, vm)
 	}
 	return vms, nil
 }
 
-// Remove deletes a VM for good. It must not be running.
-func (s Store) Remove(name string) error {
+// Use calls f with a VM that is not changed or removed meanwhile.
+func (s Store) Use(name string, f func(spec.VM) error) error {
+	return s.locked(func() error {
+		vm, err := s.Get(name)
+		if err != nil {
+			return err
+		}
+		return f(vm)
+	})
+}
+
+// Remove deletes a VM for good. First it calls stop, if there is one, after
+// which the VM must not be running. No Use comes between the two.
+func (s Store) Remove(name string, stop func() error) error {
 	if err := vmname.Check(name); err != nil {
 		return err
 	}
 	return s.locked(func() error {
 		if _, err := os.Lstat(s.Dir(name)); err != nil {
 			return fmt.Errorf("%s: %w", name, ErrNotFound)
+		}
+		if stop != nil {
+			if err := stop(); err != nil {
+				return err
+			}
 		}
 		// Out of the list first, so that a crash leaves no half of a VM in it.
 		old := s.Dir(oldMark + name)
