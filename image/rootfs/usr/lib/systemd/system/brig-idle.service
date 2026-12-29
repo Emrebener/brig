@@ -1,0 +1,6 @@
+[Unit]
+Description=Stop the VM when nobody uses it
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/brig/idle

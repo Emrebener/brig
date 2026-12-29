@@ -1,0 +1,14 @@
+#!/bin/sh
+# Delete all versions of Claude Code but the current one. Its updater leaves the
+# old ones, about 300 MB each. Runs at boot, before anyone can use them.
+set -eu
+
+dir=$(readlink -f "$HOME/.local/share/claude/versions") || exit 0
+current=$(readlink -e "$HOME/.local/bin/claude") || exit 0
+
+# Without a current version in that folder, nothing is certain: keep them all.
+[ "$(dirname "$current")" = "$dir" ] || exit 0
+
+for version in "$dir"/*; do
+	[ "$version" = "$current" ] || rm -f -- "$version"
+done

@@ -1,0 +1,20 @@
+#!/bin/sh
+# The first program of a VM. The base image is read-only and shared, so lay the
+# VM's own disk over it, make that the root folder, and start systemd.
+
+fail() {
+	echo "brig: $1" >/dev/console
+	reboot -f # this ends the VM
+}
+
+mount -t ext4 -o noatime,discard /dev/vdb /overlay || fail "cannot mount the VM's disk"
+mkdir -p /overlay/upper /overlay/work || fail "cannot write to the VM's disk"
+mount -t overlay -o lowerdir=/,upperdir=/overlay/upper,workdir=/overlay/work overlay /newroot ||
+	fail "cannot lay the VM's disk over the base image"
+mount --move /dev /newroot/dev || fail "cannot move /dev"
+
+# The old root folder goes to /mnt for a moment. umount needs /proc.
+cd /newroot && pivot_root . mnt && mount -t proc proc /proc && umount -l /mnt ||
+	fail "cannot change the root folder"
+
+exec /sbin/init

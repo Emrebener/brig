@@ -1,0 +1,38 @@
+#!/bin/sh
+# Stop the VM when nobody has used it for a while. A timer runs this every
+# minute. An open SSH session or a tmux server is use.
+#
+# The limit is brig.idle= on the kernel command line, in minutes; 0 is never.
+set -eu
+
+cmdline=${BRIG_CMDLINE:-/proc/cmdline}
+state=${BRIG_STATE:-/run/brig-idle}
+drop=${BRIG_DROP:-/proc/sys/vm/drop_caches}
+
+limit=0
+for word in $(cat "$cmdline"); do
+	case $word in brig.idle=*) limit=${word#brig.idle=} ;; esac
+done
+
+# The sixth column is the session's class. A user's service manager is listed as
+# a session too, and is not one.
+if loginctl list-sessions --no-legend | awk '$6 ~ /^user/ { found = 1 } END { exit !found }' ||
+	pgrep -x 'tmux: server' >/dev/null; then
+	echo 0 >"$state"
+	exit 0
+fi
+
+idle=$(($(cat "$state" 2>/dev/null || echo 0) + 1))
+echo "$idle" >"$state"
+
+# Files that were read stay in memory, and that memory is the host's. Give it
+# back once the work is over.
+if [ "$idle" -eq 1 ]; then
+	sync
+	echo 3 >"$drop"
+fi
+
+# On x86 a reboot is what ends the VM; poweroff would leave Firecracker running.
+if [ "$limit" -gt 0 ] && [ "$idle" -ge "$limit" ]; then
+	systemctl reboot
+fi
