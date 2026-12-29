@@ -27,10 +27,10 @@ type Create struct {
 	VCPUs         int    `json:"vcpus"`
 	MemoryMiB     int    `json:"memory_mib"`
 	DiskMiB       int    `json:"disk_mib"`
-	IdleMinutes   int    `json:"idle_minutes"`   // 0 is never
-	DNS           string `json:"dns"`            // a public IPv4 address
-	AuthorizedKey string `json:"authorized_key"` // who may log in
-	HostKey       string `json:"host_key"`       // the guest's own private key
+	IdleMinutes   int    `json:"idle_minutes"`       // 0 is never
+	DNS           string `json:"dns"`                // a public IPv4 address
+	AuthorizedKey string `json:"authorized_key"`     // who may log in
+	HostKey       string `json:"host_key,omitempty"` // the guest's own private key
 }
 
 // VM is a VM as the helper knows it.
