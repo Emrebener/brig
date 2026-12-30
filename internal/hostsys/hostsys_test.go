@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -110,13 +111,28 @@ func TestPastaItselfCannotReachWhatIsRefused(t *testing.T) {
 	}
 }
 
+// With a log namespace, systemd gives every command of a unit a view of the
+// file system of its own, those with a "+" too. The network namespace would then
+// get its name where no VM can see it.
+func TestTheNetworkIsNamedWhereVMsSeeIt(t *testing.T) {
+	unit, _ := files.ReadFile("files/brig-net@.service")
+	if regexp.MustCompile(`(?m)^LogNamespace=`).Match(unit) {
+		t.Error("brig-net@.service has a LogNamespace")
+	}
+	for _, line := range []string{"ExecStartPost=+" + HelperPath + " net-up %i", "ExecStopPost=+" + HelperPath + " net-down %i"} {
+		if !strings.Contains(string(unit), "\n"+line+"\n") {
+			t.Errorf("brig-net@.service does not have %q", line)
+		}
+	}
+}
+
 func TestBothUnitsAreFencedIn(t *testing.T) {
 	for unit, settings := range map[string][]string{
 		"brig-vm@": {
 			"LimitCORE=0", "LogNamespace=brig", "SyslogLevelPrefix=no", "PrivatePIDs=yes", "TasksMax=64",
 			"SystemCallFilter=~io_uring_setup io_uring_enter io_uring_register", "SystemCallErrorNumber=EPERM",
 		},
-		"brig-net@": {"LimitCORE=0", "LogNamespace=brig", "NoNewPrivileges=yes", "CapabilityBoundingSet=", "User=brig-net", "MemorySwapMax=0"},
+		"brig-net@": {"LimitCORE=0", "StandardOutput=null", "NoNewPrivileges=yes", "CapabilityBoundingSet=", "User=brig-net", "MemorySwapMax=0"},
 	} {
 		data, err := files.ReadFile("files/" + unit + ".service")
 		if err != nil {
@@ -309,7 +325,7 @@ func TestStartSetsTheLimitsFirst(t *testing.T) {
 		t.Errorf("it ran\n%s", strings.Join(c.list, "\n"))
 	}
 	c = &calls{fail: "systemctl start"}
-	if err := (System{Run: c.run}).Start(context.Background(), vm); err == nil || !strings.Contains(err.Error(), "journalctl --namespace=brig -u brig-vm@a -u brig-net@a") {
+	if err := (System{Run: c.run}).Start(context.Background(), vm); err == nil || !strings.Contains(err.Error(), "journalctl --namespace=+brig -u brig-vm@a -u brig-net@a") {
 		t.Errorf("a failed start: %v", err)
 	}
 }

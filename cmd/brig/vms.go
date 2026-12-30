@@ -57,7 +57,10 @@ func ready(ctx context.Context, sys system, vm spec.VM) error {
 			return err
 		}
 	}
-	return sshconn.Wait(ctx, keysDir(sys, vm.Name), vm.Name)
+	return sshconn.Wait(ctx, keysDir(sys, vm.Name), vm.Name, func() bool {
+		now, err := find(ctx, vm.Name)
+		return err != nil || now.Running
+	})
 }
 
 // attached runs a program that takes over the terminal, and returns its exit

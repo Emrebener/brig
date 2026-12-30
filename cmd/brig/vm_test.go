@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Emrebener/brig/internal/helper"
 )
@@ -169,6 +170,20 @@ func TestAFailedStartRemovesTheVMAgain(t *testing.T) {
 	expect(t, w.calls(), "helper list", "helper create", "helper start x", "helper remove x")
 	if entries, _ := os.ReadDir(w.home + "/.local/share/brig/vms"); len(entries) > 0 {
 		t.Errorf("left behind: %v", entries)
+	}
+}
+
+func TestAVMThatEndsWhileItStartsIsNotWaitedFor(t *testing.T) {
+	w := newWorld(t)
+	write(t, w.home+"/vms", `[{"name":"a","memory_mib":1}]`)
+	w.program(t, "ssh", "exit 255")
+	start := time.Now()
+	code, _, errs := w.run("enter", "a")
+	if code != 1 || !strings.Contains(errs, "has ended while it was starting") || !strings.Contains(errs, "journalctl") {
+		t.Errorf("%d, %q", code, errs)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("it took %v", took)
 	}
 }
 

@@ -139,19 +139,23 @@ func SCP(dir string, c Copy) []string {
 // patience is how long a guest may take to boot.
 const patience = 30 * time.Second
 
-// Wait returns when the guest lets its user in.
-func Wait(ctx context.Context, dir, name string) error {
+// Wait returns when the guest lets its user in. It asks now and then whether
+// the VM still runs, and gives up when it does not.
+func Wait(ctx context.Context, dir, name string, runs func() bool) error {
 	ctx, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
 	line := SSH(dir, name, nil, false, "true")
-	for {
+	for try := 1; ; try++ {
 		out, err := exec.CommandContext(ctx, line[0], line[1:]...).CombinedOutput()
 		if err == nil {
 			return nil
 		}
+		if try%10 == 0 && !runs() {
+			return fmt.Errorf("%s has ended while it was starting: see journalctl --namespace=+brig -u brig-vm@%[1]s -u brig-net@%[1]s", name)
+		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("%s does not let me in: %s: see journalctl --namespace=brig -u brig-vm@%[1]s", name, bytes.TrimSpace(out))
+			return fmt.Errorf("%s runs, but does not let me in: %s: see journalctl --namespace=brig -u brig-vm@%[1]s", name, bytes.TrimSpace(out))
 		case <-time.After(100 * time.Millisecond):
 		}
 	}

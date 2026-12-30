@@ -224,7 +224,7 @@ func (sys System) Start(ctx context.Context, vm spec.VM) error {
 		return err
 	}
 	if _, err := sys.Run(ctx, "systemctl", "start", unit); err != nil {
-		return fmt.Errorf("%s does not start: see journalctl --namespace=brig -u brig-vm@%[1]s -u brig-net@%[1]s", vm.Name)
+		return fmt.Errorf("%s does not start: see journalctl --namespace=+brig -u brig-vm@%[1]s -u brig-net@%[1]s", vm.Name)
 	}
 	return nil
 }

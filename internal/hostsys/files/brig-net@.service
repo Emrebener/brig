@@ -28,4 +28,8 @@ MemoryMax=256M
 MemorySwapMax=0
 TasksMax=32
 LimitCORE=0
-LogNamespace=brig
+# No LogNamespace here: it would give the two commands with a "+" a view of the
+# file system of their own, and no VM could find its network.
+StandardOutput=null
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=50

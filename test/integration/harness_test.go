@@ -9,6 +9,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -27,6 +28,10 @@ var bin string // the folder with brig and brig-helper, just built
 
 func TestMain(m *testing.M) {
 	os.Exit(func() int {
+		// Tests that need root run as a program that was built before.
+		if bin = os.Getenv("BRIG_BIN"); bin != "" {
+			return m.Run()
+		}
 		var err error
 		if bin, err = os.MkdirTemp("", "brig-bin-"); err != nil {
 			panic(err)
@@ -57,7 +62,19 @@ type box struct {
 // newBox makes a VM and starts it. It is removed when the test ends.
 func newBox(t *testing.T, flags ...string) *box {
 	t.Helper()
+	return newBoxWith(t, "", flags...)
+}
+
+// newBoxWith makes one with this config file.
+func newBoxWith(t *testing.T, config string, flags ...string) *box {
+	t.Helper()
 	b := &box{t: t, name: fmt.Sprintf("it-%06x", rand.IntN(1<<24)), home: t.TempDir()}
+	if config != "" {
+		path := filepath.Join(b.home, "brig", "config.yaml")
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(config), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Cleanup(func() {
 		if _, ok := b.find(); ok {
 			b.brig("rm", b.name, "--yes")
@@ -148,6 +165,16 @@ func (b *box) nothingLeft() {
 			b.t.Errorf("processes of its user are left:\n%s", out)
 		}
 	}
+}
+
+// within waits until f is true.
+func within(limit time.Duration, f func() bool) bool {
+	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		if f() {
+			return true
+		}
+	}
+	return false
 }
 
 func pretty(v any) string { data, _ := json.MarshalIndent(v, "", " "); return string(data) }
