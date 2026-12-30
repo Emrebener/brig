@@ -1,0 +1,3 @@
+# For every session, whether it is a login shell or a single command.
+PATH=/home/dev/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin
+EDITOR=nvim

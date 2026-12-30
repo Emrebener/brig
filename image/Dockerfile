@@ -26,7 +26,9 @@ RUN chmod 755 /usr/lib/brig/* \
 
 USER dev
 ENV HOME=/home/dev PATH=/home/dev/.local/bin:/usr/local/bin:/usr/bin LANG=C.UTF-8
-RUN curl -fsSL https://claude.ai/install.sh | bash && claude --version
+# The installer also makes up an ID for this computer. Each VM should have one of
+# its own.
+RUN curl -fsSL https://claude.ai/install.sh | bash && claude --version && rm -rf ~/.claude ~/.claude.json*
 
 # What the config lists, from the home folder.
 COPY --chown=dev:dev home/ /home/dev/
