@@ -211,7 +211,7 @@ func TestEnterStartsWhatIsStopped(t *testing.T) {
 	}
 	expect(t, w.calls(),
 		"helper list", "helper start a", "ssh dev@a -- true", "ssh dev@a"+strings.ReplaceAll(shellIn, "%s", "a"),
-		"helper list", "ssh dev@b -- true", "ssh dev@b"+strings.ReplaceAll(shellIn, "%s", "b"),
+		"helper list", "helper start b", "ssh dev@b -- true", "ssh dev@b"+strings.ReplaceAll(shellIn, "%s", "b"),
 	)
 }
 

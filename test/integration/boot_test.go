@@ -29,6 +29,24 @@ func TestAVMStartsStopsAndKeepsItsDisk(t *testing.T) {
 	}
 }
 
+// Whoever comes back in the second in which the VM goes to sleep still gets in.
+func TestAVMThatIsStoppingCanBeEntered(t *testing.T) {
+	b := newBox(t)
+	for _, wait := range []time.Duration{0, 200 * time.Millisecond, 400 * time.Millisecond} {
+		stopped := make(chan error, 1)
+		go func() { _, err := b.ask("sudo systemctl reboot"); stopped <- err }()
+		time.Sleep(wait + 300*time.Millisecond)
+		// The guest may still take a connection just before it ends.
+		if out, err := b.try("enter", b.name); err != nil {
+			if out, err = b.try("enter", b.name); err != nil {
+				t.Errorf("%v after the guest began to stop: %v\n%s", wait, err, out)
+			}
+		}
+		<-stopped
+		b.brig("enter", b.name)
+	}
+}
+
 func TestAGuestCanEndItself(t *testing.T) {
 	b := newBox(t)
 	_, _ = b.ask("sudo systemctl reboot")

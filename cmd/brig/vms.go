@@ -53,9 +53,11 @@ func ready(ctx context.Context, sys system, vm spec.VM) error {
 			fmt.Fprintf(sys.stderr, "brig: %s may use %s of memory, and only %s is available now.\n",
 				vm.Name, size(vm.MemoryMiB), size(free))
 		}
-		if err := (helper.Helper{}).Start(ctx, vm.Name); err != nil {
-			return err
-		}
+	}
+	// Also when it runs: it may be stopping, and then this waits and starts it
+	// again. If not, it does nothing.
+	if err := (helper.Helper{}).Start(ctx, vm.Name); err != nil {
+		return err
 	}
 	return sshconn.Wait(ctx, keysDir(sys, vm.Name), vm.Name, func() bool {
 		now, err := find(ctx, vm.Name)

@@ -59,7 +59,12 @@ func (b *box) nothingLeftForRoot() {
 
 func (b *box) hasEnded() bool {
 	out, _ := exec.Command("systemctl", "is-active", "brig-vm@"+b.name, "brig-net@"+b.name).Output()
-	return !strings.Contains(strings.ReplaceAll(string(out), "inactive", ""), "active")
+	for state := range strings.FieldsSeq(string(out)) {
+		if state != "inactive" && state != "failed" && state != "unknown" {
+			return false // also while it is still deactivating
+		}
+	}
+	return true
 }
 
 func TestRootTheJailIsLocked(t *testing.T) {
