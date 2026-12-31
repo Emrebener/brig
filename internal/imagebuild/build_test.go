@@ -129,7 +129,7 @@ func TestABuildLeavesNothingInDockersCache(t *testing.T) {
 		_ = Kernel(context.Background(), out, &bytes.Buffer{})
 		_ = Base(context.Background(), home(t), config.Config{}, out, &bytes.Buffer{})
 		data, _ := os.ReadFile(calls)
-		if n := strings.Count(string(data), "buildx prune --force --filter description~=brig=build"); n != 2 {
+		if n := strings.Count(string(data), "buildx prune --force --filter description~=brig-image"); n != 2 {
 			t.Errorf("after %s its steps are deleted %d times in two builds:\n%s", what, n, data)
 		}
 		if strings.Contains(string(data), "prune --force\n") || strings.Contains(string(data), "--all") {
@@ -141,20 +141,27 @@ func TestABuildLeavesNothingInDockersCache(t *testing.T) {
 	}
 }
 
-// The marks that forget looks for have to be in the recipes.
-func TestTheRecipesCarryTheMarks(t *testing.T) {
-	for path, marks := range map[string][]string{
-		"../../image/Dockerfile":  {`"brig=build"`, "AS brig-base"},
-		"../../kernel/Dockerfile": {`"brig=build"`, "AS brig-kernel"},
-	} {
+// The mark that forget looks for has to be in every step.
+func TestTheRecipesCarryTheMark(t *testing.T) {
+	for _, path := range []string{"../../image/Dockerfile", "../../kernel/Dockerfile"} {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range marks {
-			if !strings.Contains(string(data), m) {
-				t.Errorf("%s does not have %s", path, m)
+		stages := 0
+		for line := range strings.Lines(string(data)) {
+			if strings.HasPrefix(line, "FROM ") {
+				stages++
+				if !strings.Contains(line, " AS brig-image-") {
+					t.Errorf("%s: a stage without the mark: %s", path, line)
+				}
 			}
+		}
+		if stages < 2 {
+			t.Errorf("%s has one stage, whose name Docker does not show", path)
+		}
+		if !strings.Contains(string(data), `SHELL ["/usr/bin/env", "brig-image=1", "/bin/sh", "-c"]`) {
+			t.Errorf("%s: its RUN steps have no mark", path)
 		}
 	}
 }

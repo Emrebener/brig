@@ -1,8 +1,9 @@
 # The guest kernel: a long-term release from kernel.org, with the config that
 # Firecracker tests its guests with, and what brig needs on top.
-FROM archlinux:base-devel AS brig-kernel
-# For brig, to find these steps in Docker's build cache and delete them.
-SHELL ["/usr/bin/env", "brig=build", "/bin/sh", "-c"]
+#
+# For the words "brig-image" see image/Dockerfile.
+FROM archlinux:base-devel AS brig-image-kernel
+SHELL ["/usr/bin/env", "brig-image=1", "/bin/sh", "-c"]
 RUN pacman -Syu --noconfirm --needed bc cpio libelf openssl python xz
 
 ARG KERNEL=6.18.71
@@ -20,5 +21,5 @@ RUN mkdir /linux && tar xJf /linux.tar.xz -C /linux --strip-components=1 \
 		grep -qxF "$option" .config || { echo "$option is not in the final config"; exit 1; }; done \
 	&& make -j4 vmlinux && mv vmlinux / && cd / && rm -rf /linux
 
-FROM scratch
-COPY --from=brig-kernel /vmlinux /vmlinux
+FROM scratch AS brig-image-result
+COPY --from=brig-image-kernel /vmlinux /vmlinux

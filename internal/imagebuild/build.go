@@ -125,7 +125,8 @@ func Kernel(ctx context.Context, out string, log io.Writer) error {
 // It would be of no use: a build is there to get new versions of everything, so
 // it starts from nothing. What other builds left stays.
 func forget(ctx context.Context, log io.Writer) {
-	for _, mark := range []string{"brig=build", "brig-base", "brig-kernel", "library/archlinux:base"} {
+	// In this order, since a step stays as long as one is built on it.
+	for _, mark := range []string{"brig-image", "library/archlinux:base", "cdn.kernel.org/pub/linux/kernel", "firecracker-microvm/firecracker"} {
 		// Not a reason to fail, or to stop when the build was stopped.
 		_ = docker(context.WithoutCancel(ctx), log, "buildx", "prune", "--force", "--filter", "description~="+mark).Run()
 	}

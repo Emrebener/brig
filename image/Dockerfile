@@ -1,9 +1,14 @@
 # The base image that every VM shares, read-only. brig packs it into one
 # squashfs file; it never runs as a container.
-FROM archlinux:base AS brig-base
-# "brig=build" does nothing but show in Docker's build cache, where brig finds
-# its own steps by it and deletes them.
-SHELL ["/usr/bin/env", "brig=build", "/bin/sh", "-c"]
+#
+# The words "brig-image" do nothing but show in Docker's build cache, where brig
+# finds its own steps by them and deletes them. They have to be in every step:
+# Docker keeps a step as long as one that is built on it is there. RUN has them
+# from SHELL, and the other steps from the name of the stage, which Docker only
+# shows if there is a second one.
+FROM scratch AS brig-image-unused
+FROM archlinux:base AS brig-image-base
+SHELL ["/usr/bin/env", "brig-image=1", "/bin/sh", "-c"]
 
 RUN pacman -Syu --noconfirm --needed \
 		base-devel git openssh sudo tmux neovim lazygit ripgrep fd jq less unzip \
