@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -126,5 +127,32 @@ func TestAFailedRemoveKeepsTheKeys(t *testing.T) {
 	}
 	if _, err := os.Stat(w.home + "/.local/share/brig/vms/a"); err != nil {
 		t.Error("the keys are gone, and the VM is not")
+	}
+}
+
+// Nobody should have to press Ctrl+C twice at this question.
+func TestCtrlCAnswersTheQuestion(t *testing.T) {
+	w := newWorld(t)
+	write(t, w.home+"/vms", `[{"name":"a"}]`)
+	ctx, cancel := context.WithCancel(context.Background())
+	silent, typist := io.Pipe()
+	defer typist.Close()
+	var out, errs bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- run(ctx, []string{"rm", "a"}, system{stdin: silent, stdout: &out, stderr: &errs, terminal: true, getenv: func(k string) string { return w.env[k] }})
+	}()
+	time.Sleep(300 * time.Millisecond)
+	cancel()
+	select {
+	case code := <-done:
+		if code != 1 || !strings.Contains(out.String(), "Nothing is deleted") {
+			t.Errorf("%d, %q, %q", code, out.String(), errs.String())
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("it still waits for an answer")
+	}
+	if c := strings.Join(w.calls(), " "); strings.Contains(c, "remove") {
+		t.Errorf("it ran %s", c)
 	}
 }

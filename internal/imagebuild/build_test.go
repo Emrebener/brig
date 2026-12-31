@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/Emrebener/brig/internal/config"
+	"github.com/Emrebener/brig/kernel"
 )
 
 // fakeDocker puts a docker first on the PATH that notes how it was called, and
@@ -163,5 +165,18 @@ func TestTheRecipesCarryTheMark(t *testing.T) {
 		if !strings.Contains(string(data), `SHELL ["/usr/bin/env", "brig-image=1", "/bin/sh", "-c"]`) {
 			t.Errorf("%s: its RUN steps have no mark", path)
 		}
+	}
+}
+
+// A kernel that was built from another recipe is not this one.
+func TestTheKernelsNameFollowsItsRecipe(t *testing.T) {
+	a := kernelName(fstest.MapFS{"Dockerfile": {Data: []byte("1")}, "brig.config": {Data: []byte("2")}})
+	b := kernelName(fstest.MapFS{"Dockerfile": {Data: []byte("1")}, "brig.config": {Data: []byte("3")}})
+	c := kernelName(fstest.MapFS{"Dockerfile": {Data: []byte("12")}, "brig.config": {Data: []byte("")}})
+	if a == b || a == c || !strings.HasPrefix(a, "vmlinux-") {
+		t.Errorf("%s, %s, %s", a, b, c)
+	}
+	if KernelName() != kernelName(kernel.Files) {
+		t.Error("the name is not that of brig's own recipe")
 	}
 }

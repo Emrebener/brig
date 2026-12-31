@@ -1,6 +1,8 @@
 package sshconn
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -104,5 +106,65 @@ func TestOneSideOfACopyIsAVM(t *testing.T) {
 	got := opts(SCP("/keys", Copy{Name: "a", From: "f", To: "dev@a:x"}))
 	if !strings.HasPrefix(got, "scp -F none ") || !strings.HasSuffix(got, " -r -- f dev@a:x") || !strings.Contains(got, "ForwardAgent=no") {
 		t.Errorf("%s", got)
+	}
+}
+
+// scp follows links. In a folder from a stranger, a link could bring along
+// whatever it points to, right into the VM of that stranger's code.
+func TestACopyIntoAVMTakesNoLinksOutOfTheFolder(t *testing.T) {
+	home := t.TempDir()
+	for _, f := range []string{".ssh/id", "repo/src/a", "repo/b", "plain"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(home, f)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, f), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(target, at string) string {
+		at = filepath.Join(home, at)
+		if err := os.Symlink(target, at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	link("src/a", "repo/inside")
+	link("../b", "repo/src/up-and-inside")
+	link("nowhere", "repo/broken")
+	for _, p := range []string{"repo", "repo/", "plain", "repo/src/a"} {
+		if err := CheckSource(filepath.Join(home, p) + strings.Repeat("/", strings.Count(p, "repo/")/2)); err != nil {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	for what, make := range map[string]func() string{
+		"a file":             func() string { return link("../.ssh/id", "repo/x") },
+		"a folder":           func() string { return link("../../.ssh", "repo/src/docs") },
+		"a full path":        func() string { return link("/etc", "repo/etc") },
+		"the folder above":   func() string { return link("..", "repo/all") },
+		"by way of a folder": func() string { return link("src/../../.ssh", "repo/way") },
+	} {
+		at := make()
+		err := CheckSource(filepath.Join(home, "repo"))
+		if err == nil || !strings.Contains(err.Error(), at) {
+			t.Errorf("a link to %s: %v; want an error that names %s", what, err, at)
+		}
+		if err := os.Remove(at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A name that turns out to be a link was perhaps not meant.
+	if err := CheckSource(link(".ssh", "looks-harmless")); err == nil || !strings.Contains(err.Error(), ".ssh") {
+		t.Errorf("a link as the source: %v", err)
+	}
+	if err := CheckSource(filepath.Join(home, "missing")); err == nil {
+		t.Error("a missing source passes")
+	}
+}
+
+func TestInterruptedIsNotBroken(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := Wait(ctx, t.TempDir(), "a", func() bool { return true }); !errors.Is(err, context.Canceled) {
+		t.Errorf("%v", err)
 	}
 }

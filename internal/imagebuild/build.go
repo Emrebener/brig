@@ -4,9 +4,11 @@ package imagebuild
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -101,6 +103,22 @@ func prepare(home string, c config.Config, dir string) error {
 	return stage(home, c.Image.Copy, files)
 }
 
+// KernelName is a file name for the kernel that brig builds now. It changes with
+// the recipe, so that a new brig does not take an old kernel for its own.
+func KernelName() string { return kernelName(kernel.Files) }
+
+func kernelName(recipe fs.FS) string {
+	sum := sha256.New()
+	_ = fs.WalkDir(recipe, ".", func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			data, _ := fs.ReadFile(recipe, path)
+			fmt.Fprintf(sum, "%s %d\n%s", path, len(data), data)
+		}
+		return nil
+	})
+	return fmt.Sprintf("vmlinux-%x", sum.Sum(nil)[:6])
+}
+
 // Kernel builds the guest kernel and writes it to out.
 func Kernel(ctx context.Context, out string, log io.Writer) error {
 	dir, err := os.MkdirTemp(filepath.Dir(out), ".build-")
@@ -123,7 +141,8 @@ func Kernel(ctx context.Context, out string, log io.Writer) error {
 
 // forget deletes what Docker keeps of brig's own builds, several GB each time.
 // It would be of no use: a build is there to get new versions of everything, so
-// it starts from nothing. What other builds left stays.
+// it starts from nothing. Other builds keep what they left, but for the Arch
+// Linux base image, which they may have to download again.
 func forget(ctx context.Context, log io.Writer) {
 	// In this order, since a step stays as long as one is built on it.
 	for _, mark := range []string{"brig-image", "library/archlinux:base", "cdn.kernel.org/pub/linux/kernel", "firecracker-microvm/firecracker"} {

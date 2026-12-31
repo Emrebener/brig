@@ -11,9 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/Emrebener/brig/internal/helper"
 	"github.com/Emrebener/brig/internal/spec"
 	"github.com/Emrebener/brig/internal/sshconn"
+	"github.com/Emrebener/brig/internal/store"
 )
 
 // keysDir holds what this side knows of a VM: the keys to it, and when it was
@@ -53,6 +56,9 @@ func ready(ctx context.Context, sys system, vm spec.VM) error {
 			fmt.Fprintf(sys.stderr, "brig: %s may use %s of memory, and only %s is available now.\n",
 				vm.Name, size(vm.MemoryMiB), size(free))
 		}
+	}
+	if free, ok := freeDisk(); ok && free < lowDisk {
+		fmt.Fprintf(sys.stderr, "brig: only %s of this computer's disk is free. When it is full, programs in the VM get errors.\n", amount(free))
 	}
 	// Also when it runs: it may be stopping, and then this waits and starts it
 	// again. If not, it does nothing.
@@ -110,6 +116,19 @@ func availableMiB() (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// lowDisk is when it is time to say something. VMs' disks grow as they are
+// used, so together they can want more than there is.
+const lowDisk = 5e9
+
+// freeDisk is the space left for VMs, in bytes. Tests change it.
+var freeDisk = func() (int64, bool) {
+	var fs unix.Statfs_t
+	if err := unix.Statfs(store.Default, &fs); err != nil {
+		return 0, false
+	}
+	return int64(fs.Bavail) * fs.Bsize, true
 }
 
 // size writes an amount in MiB.

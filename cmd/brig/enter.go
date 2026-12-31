@@ -46,6 +46,11 @@ func runCopy(ctx context.Context, args []string, sys system) int {
 	if err != nil {
 		return cmd.wrong(err.Error())
 	}
+	if c.Into() {
+		if err := sshconn.CheckSource(c.From); err != nil {
+			return sys.fail(err)
+		}
+	}
 	vm, err := find(ctx, c.Name)
 	if err != nil {
 		return sys.fail(err)

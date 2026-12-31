@@ -61,6 +61,18 @@ func TestAFullDiskCanStillBeEntered(t *testing.T) {
 	b.guest("rm ~/full; echo x > ~/y; cat ~/y")
 }
 
+// Docker or pacman, as root, can also use up what is kept for root.
+func TestADiskThatRootFilledCanStillBeEntered(t *testing.T) {
+	b := newBox(t, "--disk", "2G")
+	_, _ = b.ask("sudo sh -c 'head -c 4G /dev/zero > /full'")
+	if out, err := b.ask("sudo sh -c 'echo x > /y && cat /y'"); err == nil && out == "x" {
+		t.Fatal("the disk is not full")
+	}
+	b.brig("stop", b.name)
+	b.start()
+	b.guest("sudo rm /full; echo x > ~/y; cat ~/y")
+}
+
 func TestDockerWorksInAGuest(t *testing.T) {
 	b := newBox(t)
 	b.guest("sudo pacman -Sy --noconfirm --needed docker && sudo systemctl start docker")

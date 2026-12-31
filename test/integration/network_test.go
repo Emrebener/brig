@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // connect tries a TCP connection from the guest, as root, and says how it went
@@ -77,6 +78,25 @@ func TestAGuestReachesTheInternetAndNothingElse(t *testing.T) {
 		if json.Unmarshal(route, &routes) == nil && len(routes) > 0 && routes[0].Gateway != "" {
 			targets[routes[0].Gateway] = 80
 		}
+	}
+	// A container of the host, on an address that only the host knows.
+	name := b.name + "-target"
+	if err := exec.Command("docker", "run", "--rm", "--detach", "--name", name, "alpine:3", "sh", "-c", "while :; do echo hi | nc -l -p 80; done").Run(); err != nil {
+		t.Log("no container to try: ", err)
+	} else {
+		defer exec.Command("docker", "rm", "--force", name).Run()
+		out, _ := exec.Command("docker", "inspect", "--format", "{{.NetworkSettings.Networks.bridge.IPAddress}}", name).Output()
+		addr := strings.TrimSpace(string(out))
+		if !within(5*time.Second, func() bool {
+			c, err := net.DialTimeout("tcp4", net.JoinHostPort(addr, "80"), time.Second)
+			if err == nil {
+				c.Close()
+			}
+			return err == nil
+		}) {
+			t.Errorf("the container at %s does not answer even from here", addr)
+		}
+		targets[addr] = 80
 	}
 	for addr, port := range targets {
 		if got, took := b.connect(addr, port); got == "connected" || took > 1 {

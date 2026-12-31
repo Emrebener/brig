@@ -5,8 +5,9 @@ build, its tests, and whatever an AI agent does with it.
 
 **The attacker** is any program in the VM, as root.
 
-Each claim below has a test, named in the last column. All of them run against real VMs; those that begin with
-`TestRoot` need root to look from outside. They are in [`test/integration`](../test/integration).
+Each claim below has a test, named in the last column. Those in [`test/integration`](../test/integration) run against
+real VMs; the ones that begin with `TestRoot` need root, to look from outside. `TestWhatAVMCanReach` tries the
+firewall rules on a small network of its own, in which every address answers unless the rules stop it.
 
 ## What brig defends
 
@@ -14,7 +15,7 @@ Each claim below has a test, named in the last column. All of them run against r
 |---|---|---|
 | A guest cannot read or change files of the host. | It is a VM with a kernel of its own. No folder is shared. | `TestRootTheJailIsLocked` |
 | A guest cannot change what other VMs run. | The shared image is opened read-only and belongs to root. | `TestTheSharedImageCannotBeChanged` |
-| A guest reaches the public internet and nothing else: not the host, its Docker containers, the local network, a VPN such as Tailscale, or another VM. | Firewall rules in the VM's own network namespace, outside the guest. | `TestAGuestReachesTheInternetAndNothingElse`, `TestWhatAVMCanReach` |
+| A guest reaches the public internet and nothing else: not the host, its Docker containers, the local network, or a VPN such as Tailscale. Other VMs have no address that it could reach. | Firewall rules in the VM's own network namespace, outside the guest. | `TestAGuestReachesTheInternetAndNothingElse`, `TestWhatAVMCanReach` |
 | IPv6 does not lead around that. | It is refused. | `TestAGuestHasNoIPv6` |
 | A guest learns no names of private networks. | It asks a public DNS server, not the host's. | `TestNamesAreLookedUpInPublic` |
 | A guest cannot use the host's virtualization. | The CPU feature is hidden. | `TestAGuestCannotRunVMs` |
@@ -28,20 +29,23 @@ Then it is in the Firecracker process. Firecracker's jailer has locked that in b
 
 - It runs as a user that exists for this VM only, without capabilities, and cannot get any.
 - Its root folder holds the VM's own files and nothing else.
-- Its network namespace is the VM's. There it has less of a network than its guest: none.
+- Its network namespace is the VM's, so it has no more of a network than its guest. It can still send through the VM's
+  network device, and the same rules decide about that. It can open no connections of its own.
 - It is in a PID namespace of its own, and a filter limits which system calls it can make.
 
 `TestRootTheJailIsLocked` looks at each of these. The next wall is the host's kernel.
 
 brig's part that runs as root, `brig-helper`, expects such an attacker. It takes names and one checked document, but
-no paths. It follows no links inside a jail (`TestDialIsNotLedOutOfTheJail`), and it never mounts, checks or
-repairs a VM's disk, because the guest decides what is on it.
+no paths. It follows no links inside a jail (the unit test `TestDialIsNotLedOutOfTheJail`), and it never mounts,
+checks or repairs a VM's disk, because the guest decides what is on it.
 
 ## What brig does not defend
 
 - **What you put into a VM.** If you log in to Claude Code or GitHub in a VM, the code in it can take that login. The
   same goes for anything your config copies into the image: every VM can read it.
 - **What the code sends out.** It can reach the whole public internet.
+- **What you copy in.** `brig cp` refuses a folder with links that lead out of it, since those would bring along files
+  that you did not name. It cannot know what is in the files themselves.
 - **What you take back.** A file that you copy out, or a commit that you push from the VM and then run elsewhere, is
   as dangerous as before.
 - **What the guest prints.** Your terminal carries out its escape sequences. With some terminals they can change the

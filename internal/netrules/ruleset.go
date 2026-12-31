@@ -92,8 +92,9 @@ const ruleset = `table inet brig {
 		iifname "TAP" ip saddr GUEST goto refuse
 	}
 	chain output {
-		# Firecracker runs in this namespace. If a guest breaks out into it, it
-		# finds no network here: only the refusals above may leave.
+		# Firecracker runs in this namespace. If a guest breaks out into it, its
+		# own connections end here: only the refusals above may leave. Through
+		# the tap device it can still send what its guest could, and no more.
 		type filter hook output priority filter; policy drop;
 		tcp flags & rst == rst accept
 		icmp type destination-unreachable accept

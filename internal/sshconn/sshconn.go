@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,7 +46,22 @@ func NewKeys(dir, name string) (authorizedKey, hostKey string, err error) {
 		return "", "", err
 	}
 	line := name + " " + strings.TrimSpace(string(public)) + "\n"
-	return strings.TrimSpace(string(mine)), string(private), os.WriteFile(filepath.Join(dir, knownHosts), []byte(line), 0o600)
+	known := filepath.Join(dir, knownHosts)
+	if err := os.WriteFile(known, []byte(line), 0o600); err != nil {
+		return "", "", err
+	}
+	// Without its keys nobody gets into a VM again, so a power cut must not
+	// take them.
+	return strings.TrimSpace(string(mine)), string(private), errors.Join(sync(filepath.Join(dir, keyFile)), sync(known), sync(dir), sync(filepath.Dir(dir)))
+}
+
+// sync writes a file or a folder to the disk.
+func sync(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Sync(), f.Close())
 }
 
 func options(dir, name string) []string {
@@ -131,6 +147,47 @@ func remote(path string) (name, scp string) {
 	return "", path
 }
 
+// Into reports whether the copy goes into the VM.
+func (c Copy) Into() bool { return strings.HasPrefix(c.To, user) }
+
+// CheckSource returns an error if a copy of path into a VM would take along
+// what is not in it. scp follows links, and someone else may have made the
+// folder.
+func CheckSource(path string) error {
+	path = filepath.Clean(path)
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%s is a link to %s: if you mean that, copy it by its own name", path, target)
+	}
+	root, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	return filepath.WalkDir(path, func(at string, d fs.DirEntry, err error) error {
+		if err != nil || d.Type()&fs.ModeSymlink == 0 {
+			return err
+		}
+		target, err := filepath.EvalSymlinks(at)
+		if err != nil {
+			return nil // it leads nowhere, and scp will say so
+		}
+		if rel, err := filepath.Rel(root, target); err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+			return fmt.Errorf("%s is a link to %s, which would go into the VM too: delete the link, or copy the rest by name", at, target)
+		}
+		if holds, err := filepath.EvalSymlinks(filepath.Dir(at)); err == nil && (holds == target || strings.HasPrefix(holds, target+"/")) {
+			return fmt.Errorf("%s is a link to a folder that it is in itself, so the copy would never end: delete the link", at)
+		}
+		return nil
+	})
+}
+
 // SCP is the command line for a copy.
 func SCP(dir string, c Copy) []string {
 	return append(append([]string{"scp"}, options(dir, c.Name)...), "-r", "--", c.From, c.To)
@@ -142,6 +199,7 @@ const patience = 30 * time.Second
 // Wait returns when the guest lets its user in. It asks now and then whether
 // the VM still runs, and gives up when it does not.
 func Wait(ctx context.Context, dir, name string, runs func() bool) error {
+	asked := ctx
 	ctx, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
 	line := SSH(dir, name, nil, false, "true")
@@ -150,11 +208,17 @@ func Wait(ctx context.Context, dir, name string, runs func() bool) error {
 		if err == nil {
 			return nil
 		}
+		if asked.Err() != nil {
+			return asked.Err() // Ctrl+C, and nothing is wrong with the VM
+		}
 		if try%10 == 0 && !runs() {
 			return fmt.Errorf("%s has ended while it was starting: see journalctl --namespace=+brig -u brig-vm@%[1]s -u brig-net@%[1]s", name)
 		}
 		select {
 		case <-ctx.Done():
+			if asked.Err() != nil {
+				return asked.Err()
+			}
 			return fmt.Errorf("%s runs, but does not let me in: %s: see journalctl --namespace=brig -u brig-vm@%[1]s", name, bytes.TrimSpace(out))
 		case <-time.After(100 * time.Millisecond):
 		}

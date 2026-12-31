@@ -130,7 +130,9 @@ func makeVM(ctx context.Context, sys system, name string, c config.Config) (err 
 	if err != nil {
 		return err
 	}
-	if _, err := h.Create(ctx, spec.Create{
+	// Not stopped by Ctrl+C: it takes a moment, and then it is certain whether
+	// there is a VM to remove.
+	if _, err := h.Create(context.WithoutCancel(ctx), spec.Create{
 		Name: name, VCPUs: c.CPUs, MemoryMiB: int(c.Memory), DiskMiB: int(c.Disk), IdleMinutes: c.IdleMinutes, DNS: c.DNS,
 		AuthorizedKey: user, HostKey: host,
 	}); err != nil {

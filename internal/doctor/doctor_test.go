@@ -28,6 +28,8 @@ func healthy(t *testing.T) Env {
 		Root: root, Helper: filepath.Join(root, "home/bin/brig-helper"), MemoryMiB: 2048,
 		LookPath: func(string) (string, error) { return "/usr/bin/x", nil },
 		Call:     func() error { return nil },
+		Buildx:   func() error { return nil },
+		FreeDisk: func() (int64, bool) { return 50e9, true },
 	}
 }
 
@@ -74,6 +76,8 @@ func TestEachThingThatCanBeWrongIsNoticed(t *testing.T) {
 		"a helper not for you":   {func(t *testing.T, e *Env) { e.Call = func() error { return os.ErrPermission } }, "FAIL root part", "brig setup"},
 		"no pasta":               {func(t *testing.T, e *Env) { missing(e, "pasta") }, "FAIL programs", "passt"},
 		"no docker":              {func(t *testing.T, e *Env) { missing(e, "docker") }, "warn building images", "docker"},
+		"docker without buildx":  {func(t *testing.T, e *Env) { e.Buildx = func() error { return os.ErrNotExist } }, "warn building images", "docker-buildx"},
+		"a full disk":            {func(t *testing.T, e *Env) { e.FreeDisk = func() (int64, bool) { return 3e9, true } }, "warn disk", "3.0 GB"},
 		"user IDs in subuid":     {func(t *testing.T, e *Env) { put(t, e.Root, "etc/subuid", "a:869000:1001\n") }, "FAIL user IDs", "subuid"},
 		"group IDs in subgid":    {func(t *testing.T, e *Env) { put(t, e.Root, "etc/subgid", "a:870999:65536\n") }, "FAIL user IDs", "subgid"},
 		"a user with such an ID": {func(t *testing.T, e *Env) { put(t, e.Root, "etc/passwd", "x:x:870500:1::/:/bin/sh\n") }, "FAIL user IDs", "passwd"},

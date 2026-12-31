@@ -22,6 +22,8 @@ type Env struct {
 	MemoryMiB int    // what a new VM may use
 	LookPath  func(program string) (string, error)
 	Call      func() error // calls the installed helper
+	Buildx    func() error // calls docker buildx
+	FreeDisk  func() (bytes int64, known bool)
 }
 
 // Result is what one check found.
@@ -37,7 +39,7 @@ type Result struct {
 func Checks(e Env) []Result {
 	return []Result{
 		e.kvm(), e.rootPart(), e.programs(), e.docker(), e.userIDs(), e.fileSystem(),
-		e.memory(), e.hostKernel(), e.nested(), e.sharedPages(),
+		e.disk(), e.memory(), e.hostKernel(), e.nested(), e.sharedPages(),
 	}
 }
 
@@ -94,7 +96,25 @@ func (e Env) docker() Result {
 	if _, err := e.LookPath("docker"); err != nil {
 		return Result{Name: name, Warn: true, Detail: "docker is missing, which brig build needs and VMs do not", Fix: "install docker"}
 	}
-	return good(name, "docker is installed")
+	if err := e.Buildx(); err != nil {
+		return Result{Name: name, Warn: true, Detail: "docker has no buildx, which brig build needs and VMs do not", Fix: "install docker-buildx"}
+	}
+	return good(name, "docker and its buildx are installed")
+}
+
+// disk wants room for a build and for some VMs to grow.
+func (e Env) disk() Result {
+	const name = "disk"
+	free, known := e.FreeDisk()
+	switch text := fmt.Sprintf("%.1f GB is free", float64(free)/1e9); {
+	case !known:
+		return good(name, "not known")
+	case free < 10e9:
+		return Result{Name: name, Warn: true, Detail: text + ", and one build of the image alone takes about 5 GB for a while",
+			Fix: "free some space, or remove VMs that you no longer need"}
+	default:
+		return good(name, text)
+	}
 }
 
 // userIDs makes sure that no one else has the user IDs of VMs.

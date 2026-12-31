@@ -54,6 +54,11 @@ func need(t *testing.T, tool string) {
 
 func TestSystemdAcceptsTheUnits(t *testing.T) {
 	need(t, "systemd-analyze")
+	// An older systemd does not know all settings, and brig needs one that does.
+	out, _ := exec.Command("systemd-analyze", "--version").Output()
+	if f := strings.Fields(string(out)); len(f) < 2 || f[1] < "257" {
+		t.Skipf("systemd 257 or newer is needed, and this is %.20q", out)
+	}
 	dir := t.TempDir()
 	for _, f := range []string{"brig-net", "brig-vm"} {
 		data, err := files.ReadFile("files/" + f + "@.service")

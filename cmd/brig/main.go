@@ -3,11 +3,14 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -42,8 +45,28 @@ type system struct {
 
 // fail reports why a command did not work.
 func (s system) fail(err error) int {
+	if errors.Is(err, context.Canceled) {
+		err = errors.New("interrupted")
+	}
 	fmt.Fprintln(s.stderr, "brig:", err)
 	return 1
+}
+
+// ask reads one line of an answer. Ctrl+C is an answer too: an empty one.
+func (s system) ask(ctx context.Context, question string) string {
+	fmt.Fprint(s.stdout, question)
+	answer := make(chan string, 1)
+	go func() {
+		line, _ := bufio.NewReader(s.stdin).ReadString('\n')
+		answer <- strings.TrimSpace(line)
+	}()
+	select {
+	case line := <-answer:
+		return line
+	case <-ctx.Done():
+		fmt.Fprintln(s.stdout)
+		return ""
+	}
 }
 
 func main() {

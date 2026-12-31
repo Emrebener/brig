@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -169,10 +168,9 @@ func runRemove(ctx context.Context, args []string, sys system) int {
 		if !sys.terminal {
 			return sys.fail(errors.New("brig rm asks before it deletes a VM, and nobody can answer here: use --yes"))
 		}
-		fmt.Fprintf(sys.stdout, "Delete %s (%s, last entered %s) and everything in it? [y/N] ",
-			vm.Name, amount(vm.DiskUsed), rowOf(sys, vm).entered())
-		answer, _ := bufio.NewReader(sys.stdin).ReadString('\n')
-		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+		answer := sys.ask(ctx, fmt.Sprintf("Delete %s (%s, last entered %s) and everything in it? [y/N] ",
+			vm.Name, amount(vm.DiskUsed), rowOf(sys, vm).entered()))
+		if a := strings.ToLower(answer); a != "y" && a != "yes" {
 			fmt.Fprintln(sys.stdout, "Nothing is deleted.")
 			return 1
 		}
@@ -198,7 +196,9 @@ func runDoctor(ctx context.Context, args []string, sys system) int {
 	}
 	env := doctor.Env{
 		MemoryMiB: int(c.Memory), LookPath: exec.LookPath,
-		Call: func() error { _, err := helper.Helper{}.List(ctx); return err },
+		Call:     func() error { _, err := helper.Helper{}.List(ctx); return err },
+		Buildx:   func() error { return exec.CommandContext(ctx, "docker", "buildx", "version").Run() },
+		FreeDisk: freeDisk,
 	}
 	if self, err := executable(); err == nil {
 		if self, err = filepath.EvalSymlinks(self); err == nil {

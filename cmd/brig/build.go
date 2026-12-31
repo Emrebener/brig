@@ -43,7 +43,7 @@ func build(ctx context.Context, sys system, newKernel bool) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	kernel := filepath.Join(dir, "vmlinux")
+	kernel := filepath.Join(dir, imagebuild.KernelName())
 	if _, err := os.Stat(kernel); newKernel || errors.Is(err, fs.ErrNotExist) {
 		fmt.Fprintln(sys.stdout, "Building the guest kernel. This takes several minutes.")
 		if err := imagebuild.Kernel(ctx, kernel, sys.stderr); err != nil {
@@ -52,6 +52,14 @@ func build(ctx context.Context, sys system, newKernel bool) error {
 	}
 	if err := h.Install(ctx, store.Kernel, kernel); err != nil {
 		return err
+	}
+	old, _ := filepath.Glob(filepath.Join(dir, "vmlinux*")) // the pattern is good
+	for _, path := range old {
+		if path != kernel {
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+		}
 	}
 	base := filepath.Join(dir, "base.squashfs")
 	fmt.Fprintln(sys.stdout, "Building the base image. The first time takes several minutes.")

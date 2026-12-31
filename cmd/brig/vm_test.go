@@ -256,7 +256,7 @@ func TestTheShellsOwnExitCodeIsNoFailure(t *testing.T) {
 func TestAnUnknownNameListsTheKnownOnes(t *testing.T) {
 	w := newWorld(t)
 	write(t, w.home+"/vms", `[{"name":"a"},{"name":"b"}]`)
-	for _, args := range [][]string{{"enter", "c"}, {"cp", "x", "c:"}} {
+	for _, args := range [][]string{{"enter", "c"}, {"cp", "c:x", "."}} {
 		if code, _, errs := w.run(args...); code != 1 || !strings.Contains(errs, "a, b") {
 			t.Errorf("%v: %d, %q", args, code, errs)
 		}
@@ -270,6 +270,8 @@ func TestAnUnknownNameListsTheKnownOnes(t *testing.T) {
 func TestCopyStartsTheVMToo(t *testing.T) {
 	w := newWorld(t)
 	write(t, w.home+"/vms", `[{"name":"a","memory_mib":1}]`)
+	write(t, w.home+"/f", "x")
+	t.Chdir(w.home)
 	if code, _, errs := w.run("cp", "f", "a:x"); code != 0 {
 		t.Fatal(errs)
 	}
@@ -279,5 +281,37 @@ func TestCopyStartsTheVMToo(t *testing.T) {
 	}
 	if code, _, errs := w.run("cp", "f", "g"); code != 2 || !strings.Contains(errs, "NAME:PATH") {
 		t.Errorf("without a VM: %d, %q", code, errs)
+	}
+}
+
+func TestALinkInAFolderStopsACopyIntoAVM(t *testing.T) {
+	w := newWorld(t)
+	write(t, w.home+"/vms", `[{"name":"a","memory_mib":1,"running":true}]`)
+	write(t, w.home+"/.ssh/id", "secret")
+	write(t, w.home+"/repo/f", "x")
+	if err := os.Symlink("../.ssh", w.home+"/repo/docs"); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := w.run("cp", w.home+"/repo", "a:")
+	if code != 1 || !strings.Contains(errs, "repo/docs") {
+		t.Errorf("%d, %q", code, errs)
+	}
+	if calls := w.calls(); len(calls) != 0 {
+		t.Errorf("it ran %v", calls)
+	}
+}
+
+func TestEnterWarnsWhenTheDiskIsNearlyFull(t *testing.T) {
+	w := newWorld(t)
+	write(t, w.home+"/vms", `[{"name":"a","memory_mib":1,"running":true}]`)
+	old := freeDisk
+	t.Cleanup(func() { freeDisk = old })
+	freeDisk = func() (int64, bool) { return 1500e6, true }
+	if code, _, errs := w.run("enter", "a"); code != 0 || !strings.Contains(errs, "1.5 GB") || !strings.Contains(errs, "disk") {
+		t.Errorf("%d, %q; want a warning, and to go on", code, errs)
+	}
+	freeDisk = func() (int64, bool) { return 50e9, true }
+	if _, _, errs := w.run("enter", "a"); errs != "" {
+		t.Errorf("with room: %q", errs)
 	}
 }

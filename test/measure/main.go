@@ -134,7 +134,8 @@ func measure() (err error) {
 	for _, r := range rows {
 		fmt.Printf("| %s | %s |\n", r.what, r.value)
 	}
-	fmt.Printf("\nOn %s, Linux %s, Firecracker %s. Times are the median of five.\n",
+	fmt.Printf("\nOn %s, Linux %s, Firecracker %s. Starting and entering are the median of five runs, the rest is one. "+
+		"Memory is what the VM holds on the host, without the host's own cache of its files.\n",
 		strings.TrimSpace(string(cpu)), strings.TrimSpace(string(kernel)), jail.Version)
 	return nil
 }
