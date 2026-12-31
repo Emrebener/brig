@@ -1,7 +1,9 @@
 # The network of one VM. pasta makes a network namespace of its own, and turns
 # every connection in it into an ordinary connection of this computer. It runs
 # as a user without rights. Then brig-helper, as root, puts the firewall rules
-# and the VM's network device into the namespace.
+# and the VM's network device into the namespace. The "+" gives it root's rights,
+# but not the computer's own view of the file system: brig-helper enters that
+# itself.
 [Unit]
 Description=Network of the brig VM %i
 Documentation=https://github.com/Emrebener/brig
@@ -28,8 +30,6 @@ MemoryMax=256M
 MemorySwapMax=0
 TasksMax=32
 LimitCORE=0
-# No LogNamespace here: it would give the two commands with a "+" a view of the
-# file system of their own, and no VM could find its network.
 StandardOutput=null
 LogRateLimitIntervalSec=30s
 LogRateLimitBurst=50

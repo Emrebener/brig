@@ -37,7 +37,7 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 		defer os.RemoveAll(bin)
-		build := exec.Command("go", "build", "-trimpath", "-o", bin, "./cmd/...")
+		build := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-o", bin, "./cmd/...")
 		build.Dir, build.Env = "../..", append(os.Environ(), "CGO_ENABLED=0")
 		if out, err := build.CombinedOutput(); err != nil {
 			fmt.Printf("%v\n%s", err, out)

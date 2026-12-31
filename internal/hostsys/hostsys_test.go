@@ -8,11 +8,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -111,17 +111,65 @@ func TestPastaItselfCannotReachWhatIsRefused(t *testing.T) {
 	}
 }
 
-// With a log namespace, systemd gives every command of a unit a view of the
-// file system of its own, those with a "+" too. The network namespace would then
-// get its name where no VM can see it.
-func TestTheNetworkIsNamedWhereVMsSeeIt(t *testing.T) {
-	unit, _ := files.ReadFile("files/brig-net@.service")
-	if regexp.MustCompile(`(?m)^LogNamespace=`).Match(unit) {
-		t.Error("brig-net@.service has a LogNamespace")
+// systemd gives every command of brig-net@.service a view of the file system of
+// its own, those with a "+" too, because the unit has PrivateTmp and the like.
+// A mount made in there is seen by nobody else, least of all by a VM.
+func TestANamespaceIsNamedWhereVMsSeeIt(t *testing.T) {
+	const role = "BRIG_TEST_ROLE"
+	mounted := func(at string) bool {
+		data, _ := os.ReadFile("/proc/self/mountinfo")
+		return strings.Contains(string(data), " "+at+" ")
 	}
-	for _, line := range []string{"ExecStartPost=+" + HelperPath + " net-up %i", "ExecStopPost=+" + HelperPath + " net-down %i"} {
-		if !strings.Contains(string(unit), "\n"+line+"\n") {
-			t.Errorf("brig-net@.service does not have %q", line)
+	again := func(as string, with ...string) *exec.Cmd {
+		cmd := exec.Command("unshare", append(with, os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")...)
+		cmd.Env = append(os.Environ(), role+"="+as)
+		return cmd
+	}
+	switch os.Getenv(role) {
+	case "": // an ordinary user
+		if err := exec.Command("unshare", "-rmn", "true").Run(); err != nil {
+			t.Skip("this system does not let users make namespaces")
+		}
+		if out, err := again("computer", "--map-root-user", "--mount", "--net", "--propagation", "shared").CombinedOutput(); err != nil {
+			t.Errorf("%v\n%s", err, out)
+		}
+	case "computer": // stands for the computer
+		dir := t.TempDir()
+		cmd := again("unit", "--mount", "--propagation", "slave")
+		cmd.Env = append(cmd.Env, "DIR="+dir, fmt.Sprintf("HOST=/proc/%d/ns/mnt", os.Getpid()))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if mounted(dir + "/plain/netns") {
+			t.Error("a mount made in the unit is seen outside, so this test shows nothing")
+		}
+		if !mounted(dir + "/named/netns") {
+			t.Error("the namespace is not named outside of the unit")
+		}
+		if err := dropNamespace(dir + "/named/netns"); err != nil {
+			t.Error(err)
+		}
+	case "unit": // stands for a command of the unit
+		host, dir := os.Getenv("HOST"), os.Getenv("DIR")
+		ns, err := os.Open("/proc/self/ns/net")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for view, at := range map[string]string{"/proc/thread-self/ns/mnt": dir + "/plain/netns", host: dir + "/named/netns"} {
+			if err := inMountsOf(view, func() error { return nameNamespace(ns, at) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := inMountsOf(host, func() error {
+			return errors.Join(nameNamespace(ns, dir+"/gone/netns"), dropNamespace(dir+"/gone/netns"))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(dir + "/gone"); err == nil {
+			t.Error("a dropped name leaves its folder")
+		}
+		if err := inMountsOf(host, func() error { return dropNamespace(dir + "/never/netns") }); err != nil {
+			t.Errorf("dropping what is not there: %v", err)
 		}
 	}
 }

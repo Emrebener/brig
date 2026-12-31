@@ -37,17 +37,18 @@ func (sys System) NetUp(ctx context.Context, vm spec.VM, pasta int) error {
 	if err != nil {
 		return err
 	}
-
-	// A name for the namespace, which the jailer can join by.
-	at := jail.NetNS(vm.Name)
-	if err := errors.Join(NetDown(vm.Name), os.MkdirAll(filepath.Dir(at), 0o755), os.WriteFile(at, nil, 0o600)); err != nil {
+	// From here on it is this namespace, whatever becomes of the process.
+	ns, err := os.Open(filepath.Join("/proc", pid, "ns/net"))
+	if err != nil {
 		return err
 	}
-	if err := unix.Mount(filepath.Join("/proc", pid, "ns/net"), at, "", unix.MS_BIND, ""); err != nil {
+	defer ns.Close()
+	at := jail.NetNS(vm.Name)
+	if err := inMountsOf(computer, func() error { return errors.Join(dropNamespace(at), nameNamespace(ns, at)) }); err != nil {
 		return fmt.Errorf("cannot name the network namespace: %w", err)
 	}
 
-	return inNamespace(at, func() error {
+	return inNamespace(ns, func() error {
 		if err := waitForLink(ctx, netrules.UpName); err != nil {
 			return err
 		}
@@ -79,17 +80,55 @@ func (sys System) NetUp(ctx context.Context, vm spec.VM, pasta int) error {
 // NetDown removes the name of a VM's namespace. The namespace itself ends with
 // the last process in it.
 func NetDown(name string) error {
-	at := jail.NetNS(name)
+	return inMountsOf(computer, func() error { return dropNamespace(jail.NetNS(name)) })
+}
+
+// nameNamespace gives a network namespace a path, by which the jailer can join
+// it.
+func nameNamespace(ns *os.File, at string) error {
+	if err := errors.Join(os.MkdirAll(filepath.Dir(at), 0o755), os.WriteFile(at, nil, 0o600)); err != nil {
+		return err
+	}
+	return unix.Mount(fmt.Sprintf("/proc/self/fd/%d", ns.Fd()), at, "", unix.MS_BIND, "")
+}
+
+// dropNamespace takes the path away again, with its folder, if it is there.
+func dropNamespace(at string) error {
 	if err := unix.Unmount(at, unix.MNT_DETACH); err != nil && !errors.Is(err, unix.EINVAL) && !errors.Is(err, unix.ENOENT) {
 		return err // EINVAL: it is no mount
 	}
-	return os.RemoveAll(jail.RunDir(name))
+	return os.RemoveAll(filepath.Dir(at))
+}
+
+// computer is what the computer's own processes see mounted. systemd gives
+// each command of brig-net@.service a view of its own, in which a mount would
+// be seen by nobody else.
+const computer = "/proc/1/ns/mnt"
+
+// inMountsOf runs f with the view of the file system at path.
+func inMountsOf(path string, f func() error) error {
+	return onOwnThread(func() error {
+		fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+		if err != nil {
+			return err
+		}
+		defer unix.Close(fd)
+		// Threads of a process share their root folder, and none of those can
+		// change the view alone.
+		if err := unix.Unshare(unix.CLONE_FS); err != nil {
+			return err
+		}
+		if err := unix.Setns(fd, unix.CLONE_NEWNS); err != nil {
+			return fmt.Errorf("cannot enter the mount namespace: %w", err)
+		}
+		return f()
+	})
 }
 
 // namespaceBelow finds a process below pid that has a network namespace of its
 // own. It waits for one, as pasta needs a moment.
 func namespaceBelow(ctx context.Context, pid int) (string, error) {
-	own, err := os.Readlink("/proc/self/ns/net")
+	own, err := os.Readlink("/proc/thread-self/ns/net")
 	if err != nil {
 		return "", err
 	}
@@ -130,33 +169,33 @@ func pause(ctx context.Context) error {
 	}
 }
 
-// inNamespace runs f in the network namespace at path, commands that it starts
-// included. It refuses this computer's own namespace, in which the rules would
-// cut off the computer itself.
-func inNamespace(path string, f func() error) error {
-	own, err := os.Readlink("/proc/self/ns/net")
+// inNamespace runs f in a network namespace, commands that it starts included.
+// It refuses this computer's own, in which the rules would cut off the computer
+// itself.
+func inNamespace(ns *os.File, f func() error) error {
+	own, err := os.Readlink("/proc/thread-self/ns/net")
 	if err != nil {
 		return err
 	}
-	result := make(chan error, 1)
-	go func() {
-		// The thread is not unlocked, so it ends with this goroutine and nothing
-		// else ever runs in the namespace.
-		runtime.LockOSThread()
-		fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC, 0)
-		if err != nil {
-			result <- err
-			return
-		}
-		defer unix.Close(fd)
-		if err := unix.Setns(fd, unix.CLONE_NEWNET); err != nil {
-			result <- fmt.Errorf("cannot enter the network namespace: %w", err)
-			return
+	return onOwnThread(func() error {
+		if err := unix.Setns(int(ns.Fd()), unix.CLONE_NEWNET); err != nil {
+			return fmt.Errorf("cannot enter the network namespace: %w", err)
 		}
 		if now, err := os.Readlink("/proc/thread-self/ns/net"); err != nil || now == own {
-			result <- errors.New("the network namespace of the VM is that of this computer")
-			return
+			return errors.New("the network namespace of the VM is that of this computer")
 		}
+		return f()
+	})
+}
+
+// onOwnThread runs f on a thread that nothing else ever uses: it is not
+// unlocked, so it ends with its goroutine. It can be the first thread of the
+// process, which is the one that /proc/self shows, so look at
+// /proc/thread-self.
+func onOwnThread(f func() error) error {
+	result := make(chan error, 1)
+	go func() {
+		runtime.LockOSThread()
 		result <- f()
 	}()
 	return <-result
