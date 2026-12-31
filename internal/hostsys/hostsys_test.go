@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/Emrebener/brig/internal/jail"
 	"github.com/Emrebener/brig/internal/netrules"
 	"github.com/Emrebener/brig/internal/spec"
 	"github.com/Emrebener/brig/internal/store"
@@ -438,5 +439,64 @@ func TestPastasNamespaceIsFoundBelowIt(t *testing.T) {
 	own, _ := os.Readlink("/proc/self/ns/net")
 	if other, err := os.Readlink(filepath.Join("/proc", pid, "ns/net")); err != nil || other == own {
 		t.Errorf("process %s is in %s, %v", pid, other, err)
+	}
+}
+
+// The whole network of a VM, on a computer that a user namespace stands for,
+// and with a process that makes a namespace as pasta does.
+func TestTheNetworkOfAVMIsMade(t *testing.T) {
+	if os.Getenv("BRIG_TEST_ROLE") == "" {
+		if err := exec.Command("unshare", "-rmn", "true").Run(); err != nil {
+			t.Skip("this system does not let users make namespaces")
+		}
+		need(t, "nft")
+		cmd := exec.Command("unshare", "--map-root-user", "--mount", "--net", "--propagation", "shared",
+			"sh", "-c", "mount -t tmpfs tmpfs /run && exec unshare --mount --propagation slave \"$0\" \"$@\"",
+			os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
+		cmd.Env = append(os.Environ(), "BRIG_TEST_ROLE=unit")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%v\n%s", err, out)
+		}
+		return
+	}
+	// Here the unit and the computer have one view. The test above is about two.
+	computer = fmt.Sprintf("/proc/%d/ns/mnt", os.Getpid())
+	up := fmt.Sprintf("sleep 0.2; ip link add %s type dummy; ip addr add %s dev %[1]s; ip link set %[1]s up; sleep 30", netrules.UpName, netrules.UpAddr)
+	pasta := exec.Command("sh", "-c", `unshare --net sh -c "$0"; true`, up)
+	pasta.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := pasta.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(-pasta.Process.Pid, syscall.SIGKILL); _ = pasta.Wait() })
+
+	vm := spec.VM{Create: spec.Create{Name: "a"}} // its user is 0, the only one there is here
+	for range 2 {                                 // the second time over what the first left
+		if err := (System{}).NetUp(context.Background(), vm, pasta.Process.Pid); err != nil {
+			t.Fatal(err)
+		}
+		inside := func(args ...string) string {
+			out, err := exec.Command("nsenter", append([]string{"--net=" + jail.NetNS("a")}, args...)...).CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v: %v\n%s", args, err, out)
+			}
+			return string(out)
+		}
+		if got := inside("ip", "-br", "addr", "show", netrules.TapName); !strings.Contains(got, netrules.TapAddr) {
+			t.Errorf("the VM's device: %s", got)
+		}
+		if got := inside("nft", "list", "table", "inet", "brig"); !strings.Contains(got, "policy drop") || !strings.Contains(got, "100.64.0.0/10") {
+			t.Errorf("the rules: %s", got)
+		}
+		if got := inside("cat", "/proc/sys/net/ipv4/ip_forward", "/proc/sys/net/ipv4/icmp_ratelimit"); got != "1\n0\n" {
+			t.Errorf("the settings: %q", got)
+		}
+		inside("ip", "link", "del", netrules.TapName)
+		inside("nft", "delete", "table", "inet", "brig")
+	}
+	if err := NetDown("a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(jail.RunDir("a")); err == nil {
+		t.Error("after NetDown its folder is left")
 	}
 }

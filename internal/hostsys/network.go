@@ -103,7 +103,7 @@ func dropNamespace(at string) error {
 // computer is what the computer's own processes see mounted. systemd gives
 // each command of brig-net@.service a view of its own, in which a mount would
 // be seen by nobody else.
-const computer = "/proc/1/ns/mnt"
+var computer = "/proc/1/ns/mnt" // only tests change it
 
 // inMountsOf runs f with the view of the file system at path.
 func inMountsOf(path string, f func() error) error {
