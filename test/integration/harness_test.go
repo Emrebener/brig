@@ -150,21 +150,30 @@ func (b *box) start() {
 }
 
 // nothingLeft checks that a stopped VM has left no trace that a user can see.
-// What only root sees is checked by the tests in rootcheck.
+// What only root sees is checked by nothingLeftForRoot. A VM that ended by
+// itself takes a moment longer to be gone.
 func (b *box) nothingLeft() {
 	b.t.Helper()
+	var left string
+	if !within(10*time.Second, func() bool { left = b.left(); return left == "" }) {
+		b.t.Error(left)
+	}
+}
+
+func (b *box) left() string {
 	out, err := exec.Command("systemctl", "list-units", "--all", "--no-legend", "--plain", "brig-*@"+b.name+".service").CombinedOutput()
 	if err != nil || len(strings.TrimSpace(string(out))) > 0 {
-		b.t.Errorf("units are left: %v\n%s", err, out)
+		return fmt.Sprintf("units are left: %v\n%s", err, out)
 	}
 	if _, err := os.Lstat("/run/brig/" + b.name); err == nil {
-		b.t.Errorf("/run/brig/%s is left", b.name)
+		return "/run/brig/" + b.name + " is left"
 	}
 	if b.vm.UID != 0 {
 		if out, _ := exec.Command("ps", "-o", "pid,args", "--no-headers", "-u", fmt.Sprint(b.vm.UID)).Output(); len(out) > 0 {
-			b.t.Errorf("processes of its user are left:\n%s", out)
+			return "processes of its user are left:\n" + string(out)
 		}
 	}
+	return ""
 }
 
 // within waits until f is true.
