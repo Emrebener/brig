@@ -12,7 +12,7 @@ func healthy(t *testing.T) Env {
 	t.Helper()
 	root := t.TempDir()
 	for path, text := range map[string]string{
-		"dev/kvm": "", "etc/subuid": "emre:100000:65536\n", "etc/subgid": "emre:100000:65536\n",
+		"dev/kvm": "", "etc/subuid": "someone:100000:65536\n", "etc/subgid": "someone:100000:65536\n",
 		"etc/passwd":                           "root:x:0:0::/root:/bin/bash\nnobody:x:65534:65534::/:/usr/bin/nologin\n",
 		"proc/self/mountinfo":                  "30 1 254:0 / / rw,noatime shared:1 - ext4 /dev/mapper/luks rw\n31 30 0:5 / /dev rw,nosuid shared:2 - devtmpfs dev rw\n",
 		"proc/meminfo":                         "MemTotal: 15000000 kB\nMemAvailable: 6000000 kB\n",

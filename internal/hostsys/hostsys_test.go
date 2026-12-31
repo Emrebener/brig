@@ -284,7 +284,7 @@ func TestSetupInstallsEverythingAndCanRunAgain(t *testing.T) {
 	archive := release(t, both...)
 	for range 2 {
 		c.list = nil
-		if err := sys.Setup(context.Background(), s, "emre", self, bytes.NewReader(archive)); err != nil {
+		if err := sys.Setup(context.Background(), s, "someone", self, bytes.NewReader(archive)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -332,12 +332,12 @@ func TestAWrongArchiveInstallsNothing(t *testing.T) {
 	good := release(t, both...)
 	before := tree(t, sys.Root)
 	for what, archive := range map[string][]byte{"another": append(slices.Clone(good), 0), "an empty one": nil} {
-		if err := sys.Setup(context.Background(), s, "emre", self, bytes.NewReader(archive)); err == nil || !strings.Contains(err.Error(), "checksum") {
+		if err := sys.Setup(context.Background(), s, "someone", self, bytes.NewReader(archive)); err == nil || !strings.Contains(err.Error(), "checksum") {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
 	incomplete := release(t, both[0])
-	if err := sys.Setup(context.Background(), s, "emre", self, bytes.NewReader(incomplete)); err == nil || !strings.Contains(err.Error(), "jailer") {
+	if err := sys.Setup(context.Background(), s, "someone", self, bytes.NewReader(incomplete)); err == nil || !strings.Contains(err.Error(), "jailer") {
 		t.Errorf("an archive without the jailer: %v", err)
 	}
 	if err := sys.Setup(context.Background(), s, "a b", self, bytes.NewReader(good)); err == nil {
@@ -351,7 +351,7 @@ func TestAWrongArchiveInstallsNothing(t *testing.T) {
 func TestARuleThatSudoRefusesIsNotInstalled(t *testing.T) {
 	c := &calls{fail: "visudo"}
 	sys, s, self := newSystem(t, c)
-	err := sys.Setup(context.Background(), s, "emre", self, bytes.NewReader(release(t, both...)))
+	err := sys.Setup(context.Background(), s, "someone", self, bytes.NewReader(release(t, both...)))
 	if err == nil || !strings.Contains(err.Error(), "it says why") {
 		t.Errorf("%v", err)
 	}

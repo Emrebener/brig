@@ -44,11 +44,18 @@ network. pasta makes ordinary connections from the host instead. So a VM also fo
 **pasta makes the namespace, and root joins it.** The other way round fails: as a user without rights, pasta cannot
 enter a namespace that belongs to root.
 
+**The helper gives the namespace its name from outside of its own unit.** systemd shows every command of a unit with
+`PrivateTmp` or `ProtectSystem` its own view of the file system, also a command with a `+` in front. A mount that is
+made in there is seen by no VM. So for that one step the helper enters the view of the computer itself.
+
 **Firecracker's own release, and not the distribution's package.** The jailer needs a static program. Arch links its
 package against glibc.
 
 **A disk per VM over one shared image.** An image has about 1 GB, and a new VM takes about 5 MB. A VM stays on the
 image that it was made with, since a changed image under a used disk is not safe.
+
+**Docker's data does not go through that layer.** Docker makes overlays of its own, and Linux does not lay those over
+another one. In a VM, `/var/lib/docker` is on the disk directly.
 
 **The disk is filled while it is formatted** (`mkfs.ext4 -d`). A VM needs its name and keys on its disk. To mount
 the disk for that would later mean to mount what an attacker wrote.
